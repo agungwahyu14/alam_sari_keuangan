@@ -12,6 +12,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $property_type
  * @property string|null $location
  * @property int $price
+ * @property bool $requires_notary
+ * @property int $notary_fee
  * @property string $status
  * @property string|null $description
  *
@@ -30,6 +32,8 @@ class Service extends Model
         'property_type',
         'location',
         'price',
+        'requires_notary',
+        'notary_fee',
         'status',
         'description',
 	];
@@ -41,6 +45,8 @@ class Service extends Model
 	 */
 	protected $casts = [
 	    'price' => 'integer',
+	    'requires_notary' => 'boolean',
+	    'notary_fee' => 'integer',
 	];
 
 	/**
@@ -74,6 +80,37 @@ class Service extends Model
 
 		return [
 			'price' => $price,
+			'paid' => $paid,
+			'remaining' => $remaining,
+			'status' => $status,
+			'notary' => $this->notarySummary($excludeTransactionId),
+		];
+	}
+
+	/**
+	 * Notary & legality fee payment summary for this property (separate from property price).
+	 */
+	public function notarySummary(?int $excludeTransactionId = null): array
+	{
+		$fee = $this->requires_notary ? (int) $this->notary_fee : 0;
+		$paid = (int) $this->transactions()
+			->notaryPayments()
+			->when($excludeTransactionId, fn ($q) => $q->where('id', '!=', $excludeTransactionId))
+			->sum('amount');
+
+		$remaining = max($fee - $paid, 0);
+
+		if ($fee > 0 && $remaining === 0) {
+			$status = 'lunas';
+		} elseif ($paid > 0) {
+			$status = 'cicilan';
+		} else {
+			$status = 'belum_bayar';
+		}
+
+		return [
+			'requires_notary' => (bool) $this->requires_notary,
+			'fee' => $fee,
 			'paid' => $paid,
 			'remaining' => $remaining,
 			'status' => $status,

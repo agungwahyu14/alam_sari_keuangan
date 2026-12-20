@@ -38,6 +38,11 @@ class Transaction extends Model
 	public const CATEGORY_AGENT_COMMISSION = 'Komisi Perantara';
 
 	/**
+	 * Income category for notary & legality fees (tracked separately from property price).
+	 */
+	public const CATEGORY_NOTARY_FEE = 'Biaya Notaris & Legalisasi';
+
+	/**
 	 * Income categories that reduce the property's outstanding balance.
 	 * Legacy income rows without a category are treated as property payments.
 	 */
@@ -128,6 +133,15 @@ class Transaction extends Model
 				$q->whereNull('category')
 					->orWhereIn('category', self::PROPERTY_PAYMENT_CATEGORIES);
 			});
+	}
+
+	/**
+	 * Scope: income rows for notary & legality fees.
+	 */
+	public function scopeNotaryPayments($query)
+	{
+		return $query->where('type', 'income')
+			->where('category', self::CATEGORY_NOTARY_FEE);
 	}
 
 	/**

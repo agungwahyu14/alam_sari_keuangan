@@ -179,6 +179,20 @@
 						</div>
 					</div>
 					<div>
+						<label class="inline-flex items-center gap-2 cursor-pointer select-none">
+							<input type="checkbox" name="requires_notary" id="requires_notary" value="1" class="rounded border-gray-300 text-green-600 focus:ring-green-500">
+							<span class="font-semibold text-gray-700">Memerlukan Biaya Notaris / Legalisasi</span>
+						</label>
+					</div>
+					<div id="notary-fee-wrapper" style="display: none;">
+						<label for="notary_fee" class="block font-semibold mb-2">Biaya Notaris / Legalisasi (Rp)</label>
+						<div class="relative">
+							<span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-500 font-semibold">Rp</span>
+							<input type="text" inputmode="numeric" autocomplete="off" data-rupiah name="notary_fee" id="notary_fee" class="w-full border rounded pl-10 pr-3 py-2" placeholder="0">
+						</div>
+						<small class="text-gray-500 text-xs">Biaya legalisasi & notaris di luar harga properti.</small>
+					</div>
+					<div>
 						<label for="status" class="block font-semibold mb-2">Status</label>
 						<select name="status" id="status" required class="w-full border rounded px-3 py-2">
 							<option value="available">Tersedia</option>
@@ -264,8 +278,12 @@
                 { 
                     data: 'price', 
                     name: 'price',
-                    render: function(data) {
-                        return `<span class="font-bold text-green-600">Rp${parseInt(data).toLocaleString('id-ID')}</span>`;
+                    render: function(data, type, row) {
+                        let html = `<span class="font-bold text-green-600">Rp${parseInt(data).toLocaleString('id-ID')}</span>`;
+                        if (row.requires_notary && parseInt(row.notary_fee) > 0) {
+                            html += `<div class="text-xs text-purple-700 mt-0.5">Notaris: Rp${parseInt(row.notary_fee).toLocaleString('id-ID')}</div>`;
+                        }
+                        return html;
                     }
                 },
                 { 
@@ -346,8 +364,22 @@
             $('#service-modal').addClass('hidden');
         };
 
+        function toggleNotaryFeeField() {
+            const checked = $('#requires_notary').is(':checked');
+            if (checked) {
+                $('#notary-fee-wrapper').show();
+                $('#notary_fee').prop('required', true);
+            } else {
+                $('#notary-fee-wrapper').hide();
+                $('#notary_fee').prop('required', false).val('');
+            }
+        }
+
+        $('#requires_notary').on('change', toggleNotaryFeeField);
+
         window.resetForm = function() {
             $('#service-form')[0].reset();
+            toggleNotaryFeeField();
             // Clear error messages and styling
             $('.error-message').remove();
             $('.border-red-500').removeClass('border-red-500');
@@ -362,6 +394,9 @@
                     $('#property_type').val(data.property_type || 'rumah');
                     $('#location').val(data.location || '');
                     $('#price').val(data.price !== null && data.price !== undefined ? window.formatRupiahDigits(data.price) : '');
+                    $('#requires_notary').prop('checked', Boolean(data.requires_notary));
+                    toggleNotaryFeeField();
+                    $('#notary_fee').val(data.requires_notary && data.notary_fee ? window.formatRupiahDigits(data.notary_fee) : '');
                     $('#status').val(data.status || 'available');
                     $('#description').val(data.description || '');
                 })

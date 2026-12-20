@@ -20,7 +20,7 @@ class ServiceController extends Controller
      */
     public function data()
     {
-        $services = Service::select(['id', 'name', 'property_type', 'location', 'price', 'status'])->get();
+        $services = Service::select(['id', 'name', 'property_type', 'location', 'price', 'requires_notary', 'notary_fee', 'status'])->get();
         \Log::info($services);
         return response()->json([
             'draw' => request()->get('draw'),
@@ -40,16 +40,19 @@ class ServiceController extends Controller
             return response()->json(['error' => 'Karyawan tidak dapat menambah properti (hanya admin).'], 403);
         }
         
-        $this->normalizeRupiahPrice($request);
+        $this->prepareServiceInput($request);
 
         $validated = $request->validate([
             'name' => 'required|string|unique:services,name',
             'property_type' => 'required|in:rumah,tanah,ruko,apartemen,villa,gudang',
             'location' => 'nullable|string',
             'price' => 'required|integer|min:0',
+            'requires_notary' => 'boolean',
+            'notary_fee' => 'required_if:requires_notary,1|nullable|integer|min:0',
             'status' => 'required|in:available,sold,pending',
             'description' => 'nullable|string',
         ]);
+        $validated['notary_fee'] = !empty($validated['requires_notary']) ? (int) ($validated['notary_fee'] ?? 0) : 0;
         $service = Service::create($validated);
         return response()->json(['success' => true, 'message' => 'Properti berhasil ditambahkan.', 'service' => $service]);
     }
@@ -85,16 +88,19 @@ class ServiceController extends Controller
             return response()->json(['error' => 'Karyawan tidak dapat mengedit properti (hanya admin).'], 403);
         }
         
-        $this->normalizeRupiahPrice($request);
+        $this->prepareServiceInput($request);
 
         $validated = $request->validate([
             'name' => 'required|string|unique:services,name,' . $layanan->id,
             'property_type' => 'required|in:rumah,tanah,ruko,apartemen,villa,gudang',
             'location' => 'nullable|string',
             'price' => 'required|integer|min:0',
+            'requires_notary' => 'boolean',
+            'notary_fee' => 'required_if:requires_notary,1|nullable|integer|min:0',
             'status' => 'required|in:available,sold,pending',
             'description' => 'nullable|string',
         ]);
+        $validated['notary_fee'] = !empty($validated['requires_notary']) ? (int) ($validated['notary_fee'] ?? 0) : 0;
         $layanan->update($validated);
         return response()->json(['success' => true, 'message' => 'Properti berhasil diperbarui.', 'service' => $layanan]);
     }
@@ -114,20 +120,28 @@ class ServiceController extends Controller
     }
 
     /**
-     * Normalize Indonesian Rupiah formatted price (e.g. "850.000.000" -> "850000000").
+     * Normalize Rupiah formatted fields and checkbox boolean before validation.
      */
-    private function normalizeRupiahPrice(Request $request): void
+    private function prepareServiceInput(Request $request): void
     {
-        $price = $request->input('price');
-        if (!is_string($price)) {
-            return;
+        $requiresNotary = $request->boolean('requires_notary');
+        $merged = ['requires_notary' => $requiresNotary];
+
+        foreach (['price', 'notary_fee'] as $field) {
+            $value = $request->input($field);
+            if (is_string($value)) {
+                $cleaned = preg_replace('/^Rp\.?\s*/i', '', trim($value));
+                if (preg_match('/^\d{1,3}(\.\d{3})+$/', $cleaned)) {
+                    $cleaned = str_replace('.', '', $cleaned);
+                }
+                $merged[$field] = $cleaned === '' ? null : $cleaned;
+            }
         }
 
-        $cleaned = preg_replace('/^Rp\.?\s*/i', '', trim($price));
-        if (preg_match('/^\d{1,3}(\.\d{3})+$/', $cleaned)) {
-            $cleaned = str_replace('.', '', $cleaned);
+        if (!$requiresNotary) {
+            $merged['notary_fee'] = 0;
         }
 
-        $request->merge(['price' => $cleaned]);
+        $request->merge($merged);
     }
 }

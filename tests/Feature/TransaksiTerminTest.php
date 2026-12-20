@@ -33,6 +33,8 @@ class TransaksiTerminTest extends TestCase
             'property_type' => 'rumah',
             'location' => 'Lokasi Uji',
             'price' => 500_000_000,
+            'requires_notary' => true,
+            'notary_fee' => 10_000_000,
             'status' => 'available',
         ]);
     }
@@ -111,7 +113,50 @@ class TransaksiTerminTest extends TestCase
 
         $this->actingAs($this->admin)
             ->getJson(route('transaksi.payment-summary', $this->rumah))
-            ->assertJson(['paid' => 0, 'remaining' => 500_000_000]);
+            ->assertJson([
+                'paid' => 0,
+                'remaining' => 500_000_000,
+                'notary' => [
+                    'requires_notary' => true,
+                    'fee' => 10_000_000,
+                    'paid' => 5_000_000,
+                    'remaining' => 5_000_000,
+                    'status' => 'cicilan',
+                ],
+            ]);
+
+        // Paying full notary fee does not change property status to sold
+        $this->payTermin(5_000_000, 'Biaya Notaris & Legalisasi')->assertOk();
+        $this->assertSame('available', $this->rumah->fresh()->status);
+
+        // Overpaying notary fee is rejected
+        $this->payTermin(1_000_000, 'Biaya Notaris & Legalisasi')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('service_id');
+    }
+
+    public function test_notary_fee_rejected_for_property_without_notary_flag(): void
+    {
+        $tanpaNotaris = Service::create([
+            'name' => 'Unit Tanpa Notaris ' . uniqid(),
+            'property_type' => 'tanah',
+            'location' => 'Lokasi Uji',
+            'price' => 300_000_000,
+            'requires_notary' => false,
+            'notary_fee' => 0,
+            'status' => 'available',
+        ]);
+
+        $this->actingAs($this->admin)->postJson(route('transaksi.store'), [
+            'type' => 'income',
+            'income_category' => 'Biaya Notaris & Legalisasi',
+            'amount' => 5_000_000,
+            'transaction_date' => '2099-02-10',
+            'service_id' => $tanpaNotaris->id,
+            'user_id' => $this->agen->id,
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('service_id');
     }
 
     public function test_deleting_payment_restores_remaining_and_status(): void

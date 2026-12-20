@@ -274,7 +274,7 @@ class TransactionController extends Controller
     }
 
     /**
-     * Build property list with live payment status (belum_bayar / cicilan / lunas) without N+1 queries.
+     * Build property list with live payment & notary status (belum_bayar / cicilan / lunas) without N+1 queries.
      */
     private function buildPropertyOptions(): \Illuminate\Support\Collection
     {
@@ -284,7 +284,13 @@ class TransactionController extends Controller
             ->groupBy('service_id')
             ->pluck('total_paid', 'service_id');
 
-        return Service::orderBy('name')->get()->map(function (Service $service) use ($paidByService) {
+        $notaryPaidByService = Transaction::notaryPayments()
+            ->whereNotNull('service_id')
+            ->selectRaw('service_id, SUM(amount) as total_paid')
+            ->groupBy('service_id')
+            ->pluck('total_paid', 'service_id');
+
+        return Service::orderBy('name')->get()->map(function (Service $service) use ($paidByService, $notaryPaidByService) {
             $price = (int) $service->price;
             $paid = (int) ($paidByService->get($service->id) ?? 0);
             $remaining = max($price - $paid, 0);
@@ -297,6 +303,19 @@ class TransactionController extends Controller
                 $paymentStatus = 'belum_bayar';
             }
 
+            $requiresNotary = (bool) $service->requires_notary;
+            $notaryFee = $requiresNotary ? (int) $service->notary_fee : 0;
+            $notaryPaid = (int) ($notaryPaidByService->get($service->id) ?? 0);
+            $notaryRemaining = max($notaryFee - $notaryPaid, 0);
+
+            if ($notaryFee > 0 && $notaryRemaining === 0) {
+                $notaryPaymentStatus = 'lunas';
+            } elseif ($notaryPaid > 0) {
+                $notaryPaymentStatus = 'cicilan';
+            } else {
+                $notaryPaymentStatus = 'belum_bayar';
+            }
+
             return [
                 'id' => $service->id,
                 'name' => $service->name,
@@ -305,6 +324,11 @@ class TransactionController extends Controller
                 'payment_status' => $paymentStatus,
                 'paid' => $paid,
                 'remaining' => $remaining,
+                'requires_notary' => $requiresNotary,
+                'notary_fee' => $notaryFee,
+                'notary_paid' => $notaryPaid,
+                'notary_remaining' => $notaryRemaining,
+                'notary_payment_status' => $notaryPaymentStatus,
             ];
         })->values();
     }

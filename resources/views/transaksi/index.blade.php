@@ -267,7 +267,11 @@
                                 </div>
                                 <div id="summary-notary-rows" class="space-y-1" style="display:none;">
                                     <div class="flex justify-between"><span>Unit Terkait</span><span class="font-semibold text-gray-800" id="summary-notary-unit">-</span></div>
-                                    <div class="flex justify-between"><span>Nominal Biaya Legalitas</span><span class="font-bold text-purple-700" id="summary-notary-amount">Rp 0</span></div>
+                                    <div class="flex justify-between"><span>Biaya Notaris / Legalisasi</span><span class="font-semibold" id="summary-notary-fee">Rp 0</span></div>
+                                    <div class="flex justify-between"><span>Sudah Dibayar</span><span class="font-semibold text-green-600" id="summary-notary-paid">Rp 0</span></div>
+                                    <div class="flex justify-between"><span>Pembayaran Legalitas Ini</span><span class="font-semibold text-purple-700" id="summary-notary-amount">+ Rp 0</span></div>
+                                    <div class="flex justify-between border-t border-purple-200 mt-1 pt-1"><span>Sisa Biaya Notaris</span><span class="font-bold text-red-600" id="summary-notary-remaining">Rp 0</span></div>
+                                    <div class="flex justify-between mt-1"><span>Status Legalitas</span><span id="summary-notary-status"></span></div>
                                     <p class="text-xs text-purple-700 pt-1 border-t border-purple-200">Biaya di luar harga properti (tidak mengurangi sisa tagihan unit).</p>
                                 </div>
                             </div>
@@ -405,10 +409,10 @@
             },
             'Biaya Notaris & Legalisasi': {
                 label: 'Biaya Legalisasi & Notaris',
-                inputLabel: 'Nominal Biaya Legalitas',
+                inputLabel: 'Pembayaran Legalitas Ini',
                 panelClass: 'bg-purple-50 border-purple-200',
                 badgeClass: 'bg-purple-100 text-purple-800',
-                hint: 'Masukkan nominal biaya notaris & legalisasi secara manual (di luar harga properti)',
+                hint: 'Terisi otomatis sesuai sisa biaya notaris properti (di luar harga unit)',
                 isNotary: true
             }
         };
@@ -434,7 +438,11 @@
             if (category === 'Pembayaran Termin' || category === 'Penjualan Properti') {
                 return property.payment_status !== 'lunas';
             }
-            // Biaya Notaris & Legalisasi: all properties allowed
+            if (category === 'Biaya Notaris & Legalisasi') {
+                return Boolean(property.requires_notary) &&
+                    property.notary_fee > 0 &&
+                    property.notary_payment_status !== 'lunas';
+            }
             return true;
         }
 
@@ -453,10 +461,12 @@
                 filtered.forEach(function(p) {
                     let label = p.name;
                     if (category === 'Biaya Notaris & Legalisasi') {
-                        if (p.payment_status === 'lunas') {
-                            label = `${p.name} (Lunas)`;
-                        } else if (p.payment_status === 'cicilan') {
-                            label = `${p.name} (Cicilan)`;
+                        if (p.notary_payment_status === 'lunas') {
+                            label = `${p.name} (Notaris Lunas)`;
+                        } else if (p.notary_payment_status === 'cicilan') {
+                            label = `${p.name} (Sisa Notaris: ${formatRupiah(p.notary_remaining)})`;
+                        } else {
+                            label = `${p.name} (Biaya Notaris: ${formatRupiah(p.notary_fee)})`;
                         }
                     } else {
                         let suffix;
@@ -545,12 +555,50 @@
                 .text(config.label);
 
             if (config.isNotary) {
+                if (!currentPaymentSummary || !currentPaymentSummary.notary) {
+                    panel.hide();
+                    return;
+                }
+
+                const notary = currentPaymentSummary.notary;
                 const selectedOpt = $('#modal-service-id option:selected');
                 const unitName = selectedOpt.attr('data-name') || selectedOpt.text();
+                const fee = notary.fee;
+                const paidBefore = notary.paid;
+                const totalAfter = paidBefore + inputAmount;
+                const rawRemaining = fee - totalAfter;
+                const isOverpay = inputAmount > notary.remaining;
+                const projectedRemaining = Math.max(rawRemaining, 0);
+
+                let projectedStatus = 'belum_bayar';
+                if (isOverpay) {
+                    projectedStatus = 'overpay';
+                } else if (fee > 0 && projectedRemaining === 0) {
+                    projectedStatus = 'lunas';
+                } else if (totalAfter > 0) {
+                    projectedStatus = 'cicilan';
+                }
+
                 $('#summary-property-rows').hide();
                 $('#summary-notary-rows').show();
                 $('#summary-notary-unit').text(unitName);
-                $('#summary-notary-amount').text(formatRupiah(inputAmount));
+                $('#summary-notary-fee').text(formatRupiah(fee));
+                $('#summary-notary-paid').text(formatRupiah(paidBefore));
+                $('#summary-notary-amount').text(`+ ${formatRupiah(inputAmount)}`);
+
+                const notaryRemEl = $('#summary-notary-remaining');
+                if (isOverpay) {
+                    notaryRemEl.removeClass('text-green-600').addClass('text-red-600')
+                        .text(`Lebih ${formatRupiah(Math.abs(rawRemaining))}`);
+                } else if (projectedRemaining === 0) {
+                    notaryRemEl.removeClass('text-red-600').addClass('text-green-600')
+                        .text('Rp 0');
+                } else {
+                    notaryRemEl.removeClass('text-green-600').addClass('text-red-600')
+                        .text(formatRupiah(projectedRemaining));
+                }
+
+                $('#summary-notary-status').html(paymentStatusBadge(projectedStatus));
                 panel.show();
                 return;
             }
@@ -625,26 +673,22 @@
             }
 
             const amountInput = $('#modal-amount');
-            if (config.isNotary) {
-                currentPaymentSummary = null;
-                if (autofill && amountInput.hasClass('bg-gray-100')) {
-                    amountInput.val('').removeClass('bg-gray-100');
-                }
-                renderPaymentSummary();
-                return;
-            }
-
             const url = `{{ route('transaksi.payment-summary', ':id') }}`.replace(':id', serviceId);
             summaryRequest = $.get(url, editingTransactionId ? { exclude: editingTransactionId } : {})
                 .done(function(summary) {
                     currentPaymentSummary = summary;
 
                     if (autofill) {
-                        const shouldFill = category === 'Penjualan Properti' ||
-                            !amountInput.val() ||
-                            amountInput.hasClass('bg-gray-100');
-                        if (shouldFill) {
-                            amountInput.val(summary.remaining > 0 ? window.formatRupiahDigits(summary.remaining) : '').addClass('bg-gray-100');
+                        if (config.isNotary) {
+                            const notaryRemaining = summary.notary ? summary.notary.remaining : 0;
+                            amountInput.val(notaryRemaining > 0 ? window.formatRupiahDigits(notaryRemaining) : '').addClass('bg-gray-100');
+                        } else {
+                            const shouldFill = category === 'Penjualan Properti' ||
+                                !amountInput.val() ||
+                                amountInput.hasClass('bg-gray-100');
+                            if (shouldFill) {
+                                amountInput.val(summary.remaining > 0 ? window.formatRupiahDigits(summary.remaining) : '').addClass('bg-gray-100');
+                            }
                         }
                     }
 

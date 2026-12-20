@@ -94,17 +94,42 @@ class StoreTransactionRequest extends FormRequest
             }
 
             $category = $this->input('category');
-            if ($category !== null && !in_array($category, Transaction::PROPERTY_PAYMENT_CATEGORIES, true)) {
-                return;
-            }
-
             $service = Service::find($this->input('service_id'));
             if (!$service) {
                 return;
             }
 
             $current = $this->route('transaksi');
-            $summary = $service->paymentSummary($current instanceof Transaction ? $current->id : null);
+            $excludeId = $current instanceof Transaction ? $current->id : null;
+
+            // Validate notary & legality fee payments separately from property price
+            if ($category === Transaction::CATEGORY_NOTARY_FEE) {
+                if (!$service->requires_notary || $service->notary_fee <= 0) {
+                    $validator->errors()->add('service_id', 'Properti ini tidak memerlukan biaya notaris / legalisasi.');
+                    return;
+                }
+
+                $notarySummary = $service->notarySummary($excludeId);
+
+                if ($notarySummary['remaining'] <= 0) {
+                    $validator->errors()->add('service_id', 'Biaya notaris / legalisasi untuk properti ini sudah lunas.');
+                    return;
+                }
+
+                if ((int) $this->input('amount') > $notarySummary['remaining']) {
+                    $validator->errors()->add(
+                        'amount',
+                        'Nominal melebihi sisa biaya notaris (Rp ' . number_format($notarySummary['remaining'], 0, ',', '.') . ').'
+                    );
+                }
+                return;
+            }
+
+            if ($category !== null && !in_array($category, Transaction::PROPERTY_PAYMENT_CATEGORIES, true)) {
+                return;
+            }
+
+            $summary = $service->paymentSummary($excludeId);
 
             if ($summary['remaining'] <= 0) {
                 $validator->errors()->add('service_id', 'Properti ini sudah lunas, tidak ada sisa tagihan.');
