@@ -9,87 +9,74 @@ use Illuminate\Support\Facades\Hash;
 class UserSeeder extends Seeder
 {
     /**
-     * Run the database seeds - Users for Alam Sari Properti.
+     * Run the database seeds - Admin & Property Agents for Alam Sari Properti.
      */
     public function run(): void
     {
-        // Create Admin User
-        User::create([
-            'name' => 'Admin Alam Sari',
-            'email' => 'admin@alamsari.com',
-            'email_verified_at' => now(),
-            'password' => Hash::make('admin123'),
-            'role' => 'admin',
-            'bank_account' => '1234567890',
-        ]);
+        // Admin Utama
+        User::updateOrCreate(
+            ['email' => 'admin@alamsari.com'],
+            [
+                'name' => 'Admin Alam Sari',
+                'email_verified_at' => now(),
+                'password' => Hash::make('admin123'),
+                'role' => 'admin',
+                'bank_account' => 'BCA 1234567890',
+            ]
+        );
 
-        // Create Sample Property Agents (Freelance - Commission Only)
+        // Agen Properti Freelance (Komisi 5%)
         $agents = [
             [
                 'name' => 'Budi Santoso',
                 'email' => 'budi@alamsari.com',
-                'password' => Hash::make('agen123'),
-                'role' => 'agen',
-                'bank_account' => '1234567891',
+                'bank_account' => 'BCA 8210456781',
             ],
             [
                 'name' => 'Siti Nurhaliza',
                 'email' => 'siti@alamsari.com',
-                'password' => Hash::make('agen123'),
-                'role' => 'agen',
-                'bank_account' => '1234567892',
+                'bank_account' => 'Mandiri 130004567892',
             ],
             [
                 'name' => 'Ahmad Fauzi',
                 'email' => 'ahmad@alamsari.com',
-                'password' => Hash::make('agen123'),
-                'role' => 'agen',
-                'bank_account' => '1234567893',
+                'bank_account' => 'BNI 0456789123',
             ],
             [
                 'name' => 'Dewi Sartika',
                 'email' => 'dewi@alamsari.com',
-                'password' => Hash::make('agen123'),
-                'role' => 'agen',
-                'bank_account' => '1234567894',
+                'bank_account' => 'BRI 012301045678504',
             ],
             [
                 'name' => 'Rizky Pratama',
                 'email' => 'rizky@alamsari.com',
-                'password' => Hash::make('agen123'),
-                'role' => 'agen',
-                'bank_account' => '1234567895',
+                'bank_account' => 'BCA 8210456785',
             ],
             [
                 'name' => 'Diana Putri',
                 'email' => 'diana@alamsari.com',
-                'password' => Hash::make('agen123'),
-                'role' => 'agen',
-                'bank_account' => '1234567896',
+                'bank_account' => 'Mandiri 130004567896',
             ],
             [
                 'name' => 'Eko Wijaya',
                 'email' => 'eko@alamsari.com',
-                'password' => Hash::make('agen123'),
-                'role' => 'agen',
-                'bank_account' => '1234567897',
+                'bank_account' => 'BNI 0456789127',
             ],
         ];
 
         foreach ($agents as $agent) {
-            User::create([
-                'name' => $agent['name'],
-                'email' => $agent['email'],
-                'email_verified_at' => now(),
-                'password' => $agent['password'],
-                'role' => $agent['role'],
-                'bank_account' => $agent['bank_account'] ?? null,
-            ]);
+            User::updateOrCreate(
+                ['email' => $agent['email']],
+                [
+                    'name' => $agent['name'],
+                    'email_verified_at' => now(),
+                    'password' => Hash::make('agen123'),
+                    'role' => 'agen',
+                    'bank_account' => $agent['bank_account'],
+                ]
+            );
         }
 
-        $this->command->info('✅ Users seeded successfully!');
-        $this->command->info('👤 Admin: admin@alamsari.com / admin123');
-        $this->command->info('👥 Property Agents (Commission 5%): [name]@alamsari.com / agen123');
-        $this->command->info('📊 Total: 1 admin + '.count($agents).' freelance agents');
+        $this->command->info('Users seeded: 1 admin + '.count($agents).' agen properti.');
     }
 }

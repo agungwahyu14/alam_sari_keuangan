@@ -29,7 +29,10 @@
 				</div>
 				<div class="mb-4">
 					<label for="amount" class="block font-semibold mb-2">Jumlah (Rp)</label>
-					<input type="number" name="amount" id="amount" class="w-full border rounded px-3 py-2" min="1" required>
+					<div class="relative">
+						<span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-500 font-semibold">Rp</span>
+						<input type="text" inputmode="numeric" autocomplete="off" data-rupiah name="amount" id="amount" class="w-full border rounded pl-10 pr-3 py-2" placeholder="0" required>
+					</div>
 				</div>
 				<!-- Income Fields -->
 				<div id="income-fields">
@@ -134,7 +137,10 @@
 			</div>
 			<div class="mb-4">
 				<label for="edit-amount" class="block font-semibold mb-2">Jumlah (Rp)</label>
-				<input type="number" name="amount" id="edit-amount" class="w-full border rounded px-3 py-2" min="1" required>
+				<div class="relative">
+					<span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-500 font-semibold">Rp</span>
+					<input type="text" inputmode="numeric" autocomplete="off" data-rupiah name="amount" id="edit-amount" class="w-full border rounded pl-10 pr-3 py-2" placeholder="0" required>
+				</div>
 			</div>
 			<!-- Income Fields -->
 			<div id="edit-income-fields">
@@ -226,7 +232,7 @@
 			.then(response => response.json())
 			.then(data => {
 				document.getElementById('edit-transaction-form').action = `/transaksi/${transactionId}`;
-				document.getElementById('edit-amount').value = data.amount;
+				document.getElementById('edit-amount').value = data.amount ? window.formatRupiahDigits(data.amount) : '';
 				document.getElementById('edit-transaction-date').value = data.transaction_date;
 				document.getElementById('edit-type-income').checked = data.type === 'income';
 				document.getElementById('edit-type-expense').checked = data.type === 'expense';

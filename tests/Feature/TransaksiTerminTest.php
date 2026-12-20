@@ -143,4 +143,21 @@ class TransaksiTerminTest extends TestCase
         $this->assertSame(400_000_000, $row['payment_summary']['remaining']);
         $this->assertSame('cicilan', $row['payment_summary']['status']);
     }
+
+    public function test_properties_endpoint_returns_live_payment_status_for_filtering(): void
+    {
+        $this->payTermin(100_000_000)->assertOk();
+
+        $item = collect(
+            $this->actingAs($this->admin)
+                ->getJson(route('transaksi.properties'))
+                ->assertOk()
+                ->json('data')
+        )->firstWhere('id', $this->rumah->id);
+
+        $this->assertNotNull($item);
+        $this->assertSame('cicilan', $item['payment_status']);
+        $this->assertSame(100_000_000, $item['paid']);
+        $this->assertSame(400_000_000, $item['remaining']);
+    }
 }

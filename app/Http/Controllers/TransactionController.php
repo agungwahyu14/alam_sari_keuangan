@@ -16,12 +16,13 @@ class TransactionController extends Controller
     public function index()
     {
         $services = \App\Models\Service::all();
+        $propertyOptions = $this->buildPropertyOptions();
         $users = \App\Models\User::all();
         $transactions = Transaction::with(['user', 'service'])
             ->orderByDesc('transaction_date')
             ->orderByDesc('id')
             ->get();
-        return view('transaksi.index', compact('services', 'users', 'transactions'));
+        return view('transaksi.index', compact('services', 'propertyOptions', 'users', 'transactions'));
     }
 
     /**
@@ -82,6 +83,14 @@ class TransactionController extends Controller
         $excludeId = request()->integer('exclude') ?: null;
 
         return response()->json($service->paymentSummary($excludeId));
+    }
+
+    /**
+     * Return fresh property options with payment status for income category filtering.
+     */
+    public function properties()
+    {
+        return response()->json(['data' => $this->buildPropertyOptions()]);
     }
 
     public function create()
@@ -262,5 +271,41 @@ class TransactionController extends Controller
         if ($serviceId) {
             Service::find($serviceId)?->syncPaymentStatus();
         }
+    }
+
+    /**
+     * Build property list with live payment status (belum_bayar / cicilan / lunas) without N+1 queries.
+     */
+    private function buildPropertyOptions(): \Illuminate\Support\Collection
+    {
+        $paidByService = Transaction::propertyPayments()
+            ->whereNotNull('service_id')
+            ->selectRaw('service_id, SUM(amount) as total_paid')
+            ->groupBy('service_id')
+            ->pluck('total_paid', 'service_id');
+
+        return Service::orderBy('name')->get()->map(function (Service $service) use ($paidByService) {
+            $price = (int) $service->price;
+            $paid = (int) ($paidByService->get($service->id) ?? 0);
+            $remaining = max($price - $paid, 0);
+
+            if ($price > 0 && $remaining === 0) {
+                $paymentStatus = 'lunas';
+            } elseif ($paid > 0) {
+                $paymentStatus = 'cicilan';
+            } else {
+                $paymentStatus = 'belum_bayar';
+            }
+
+            return [
+                'id' => $service->id,
+                'name' => $service->name,
+                'price' => $price,
+                'status' => $service->status,
+                'payment_status' => $paymentStatus,
+                'paid' => $paid,
+                'remaining' => $remaining,
+            ];
+        })->values();
     }
 }

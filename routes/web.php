@@ -20,6 +20,9 @@ Route::middleware(['auth'])->group(function () {
     // Payment summary (harga, total bayar, sisa, status) per property
     Route::get('transaksi/payment-summary/{service}', [App\Http\Controllers\TransactionController::class, 'paymentSummary'])->name('transaksi.payment-summary');
 
+    // Fresh property options with payment status for income category filtering
+    Route::get('transaksi/properties', [App\Http\Controllers\TransactionController::class, 'properties'])->name('transaksi.properties');
+
     // Full resource routes for transactions
     Route::resource('transaksi', App\Http\Controllers\TransactionController::class);
 

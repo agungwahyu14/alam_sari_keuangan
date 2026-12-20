@@ -40,6 +40,8 @@ class ServiceController extends Controller
             return response()->json(['error' => 'Karyawan tidak dapat menambah properti (hanya admin).'], 403);
         }
         
+        $this->normalizeRupiahPrice($request);
+
         $validated = $request->validate([
             'name' => 'required|string|unique:services,name',
             'property_type' => 'required|in:rumah,tanah,ruko,apartemen,villa,gudang',
@@ -83,6 +85,8 @@ class ServiceController extends Controller
             return response()->json(['error' => 'Karyawan tidak dapat mengedit properti (hanya admin).'], 403);
         }
         
+        $this->normalizeRupiahPrice($request);
+
         $validated = $request->validate([
             'name' => 'required|string|unique:services,name,' . $layanan->id,
             'property_type' => 'required|in:rumah,tanah,ruko,apartemen,villa,gudang',
@@ -107,5 +111,23 @@ class ServiceController extends Controller
         
         $layanan->delete();
         return response()->json(['success' => true, 'message' => 'Properti berhasil dihapus.']);
+    }
+
+    /**
+     * Normalize Indonesian Rupiah formatted price (e.g. "850.000.000" -> "850000000").
+     */
+    private function normalizeRupiahPrice(Request $request): void
+    {
+        $price = $request->input('price');
+        if (!is_string($price)) {
+            return;
+        }
+
+        $cleaned = preg_replace('/^Rp\.?\s*/i', '', trim($price));
+        if (preg_match('/^\d{1,3}(\.\d{3})+$/', $cleaned)) {
+            $cleaned = str_replace('.', '', $cleaned);
+        }
+
+        $request->merge(['price' => $cleaned]);
     }
 }

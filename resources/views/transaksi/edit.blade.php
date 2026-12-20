@@ -43,9 +43,12 @@
 
                 <div class="mb-4">
                     <label for="amount" class="block font-semibold mb-2">Jumlah (Rp)</label>
-                    <input type="number" name="amount" id="amount"
-                        class="w-full border rounded px-3 py-2 @error('amount') border-red-500 @enderror" min="1"
-                        value="{{ old('amount', $transaksi->amount) }}" required>
+                    <div class="relative">
+                        <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-500 font-semibold">Rp</span>
+                        <input type="text" inputmode="numeric" autocomplete="off" data-rupiah name="amount" id="amount"
+                            class="w-full border rounded pl-10 pr-3 py-2 @error('amount') border-red-500 @enderror" placeholder="0"
+                            value="{{ old('amount', $transaksi->amount) }}" required>
+                    </div>
                     <small class="text-gray-500 text-sm">Akan terisi otomatis saat memilih layanan</small>
                     @error('amount')
                         <p class="text-red-500 text-sm mt-1">{{ $message }}</p>
@@ -152,7 +155,7 @@
             const amountInput = document.getElementById('amount');
 
             if (serviceId && servicePrices[serviceId]) {
-                amountInput.value = servicePrices[serviceId];
+                amountInput.value = window.formatRupiahDigits(servicePrices[serviceId]);
                 amountInput.classList.add('bg-gray-100');
             } else {
                 amountInput.value = '';
@@ -172,7 +175,7 @@
             const amountInput = document.getElementById('amount');
 
             if (serviceId && servicePrices[serviceId]) {
-                amountInput.value = servicePrices[serviceId];
+                amountInput.value = window.formatRupiahDigits(servicePrices[serviceId]);
                 amountInput.classList.add('bg-gray-100');
             }
         });

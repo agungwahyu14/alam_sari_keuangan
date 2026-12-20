@@ -516,14 +516,14 @@
             will-change: transform, opacity;
         }
 
-        /* Modal Close Button interactive animation */
-        [role="dialog"] button[onclick*="closeModal"],
-        [role="dialog"] button[onclick*="close"] {
+        /* Modal Header Close Icon (×) hover animation - exclude footer Batal button */
+        [role="dialog"] .border-b button[onclick*="closeModal"],
+        [role="dialog"] .border-b button[onclick*="close"] {
             transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
         }
 
-        [role="dialog"] button[onclick*="closeModal"]:hover,
-        [role="dialog"] button[onclick*="close"]:hover {
+        [role="dialog"] .border-b button[onclick*="closeModal"]:hover,
+        [role="dialog"] .border-b button[onclick*="close"]:hover {
             transform: rotate(90deg) scale(1.15);
             color: #ef4444 !important;
         }
@@ -781,6 +781,36 @@
             document.querySelectorAll('#transaction-modal, #service-modal, #employee-modal, [role="dialog"]').forEach(function(modal) {
                 document.body.appendChild(modal);
             });
+
+            // Format pre-filled Rupiah inputs on page load
+            document.querySelectorAll('[data-rupiah]').forEach(function(input) {
+                if (input.value) {
+                    input.value = window.formatRupiahDigits(input.value);
+                }
+            });
+        });
+
+        // Global Indonesian Rupiah input formatter (e.g. 150000000 -> 150.000.000)
+        window.formatRupiahDigits = function(value) {
+            const digits = String(value ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+            return digits ? digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '';
+        };
+
+        document.addEventListener('input', function(e) {
+            if (e.target && e.target.matches('[data-rupiah]')) {
+                const input = e.target;
+                const digitsBeforeCursor = input.value.slice(0, input.selectionStart).replace(/\D/g, '').length;
+                const formatted = window.formatRupiahDigits(input.value);
+                input.value = formatted;
+
+                let pos = 0;
+                let count = 0;
+                while (pos < formatted.length && count < digitsBeforeCursor) {
+                    if (/\d/.test(formatted[pos])) count++;
+                    pos++;
+                }
+                input.setSelectionRange(pos, pos);
+            }
         });
 
         // SweetAlert logout confirmation

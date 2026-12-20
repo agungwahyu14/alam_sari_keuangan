@@ -173,7 +173,10 @@
 					</div>
 					<div>
 						<label for="price" class="block font-semibold mb-2">Harga (Rp)</label>
-						<input type="number" name="price" id="price" required class="w-full border rounded px-3 py-2" placeholder="0" min="1">
+						<div class="relative">
+							<span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-500 font-semibold">Rp</span>
+							<input type="text" inputmode="numeric" autocomplete="off" data-rupiah name="price" id="price" required class="w-full border rounded pl-10 pr-3 py-2" placeholder="0">
+						</div>
 					</div>
 					<div>
 						<label for="status" class="block font-semibold mb-2">Status</label>
@@ -198,7 +201,7 @@
 					Simpan
 				</button>
 				<!-- Batal Button -->
-				<button type="button" onclick="closeModal()" class="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm transition-colors duration-200">
+				<button type="button" onclick="closeModal()" class="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-100 focus:outline-none sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm">
 					Batal
 				</button>
 			</div>
@@ -358,7 +361,7 @@
                     $('#name').val(data.name || '');
                     $('#property_type').val(data.property_type || 'rumah');
                     $('#location').val(data.location || '');
-                    $('#price').val(data.price || '');
+                    $('#price').val(data.price !== null && data.price !== undefined ? window.formatRupiahDigits(data.price) : '');
                     $('#status').val(data.status || 'available');
                     $('#description').val(data.description || '');
                 })
@@ -418,7 +421,8 @@
                             // Add error message
                             const errorText = errorMessages[0]; // Show first error message
                             const errorDiv = `<div class="error-message text-red-500 text-sm mt-1">${errorText}</div>`;
-                            inputElement.closest('div').append(errorDiv);
+                            const container = inputElement.closest('.relative').length ? inputElement.closest('.relative').parent() : inputElement.closest('div');
+                            container.append(errorDiv);
                         }
                         showNotification('Mohon periksa input Anda.', 'error');
                     } else {

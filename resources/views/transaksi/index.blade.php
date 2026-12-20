@@ -222,10 +222,13 @@
                         
                         <div class="mb-4">
                             <label for="modal-amount" class="block font-semibold mb-2">Jumlah (Rp)</label>
-                            <input type="number" name="amount" id="modal-amount"
-                                class="w-full border rounded px-3 py-2" min="1"
-                                required>
-                            <small class="text-gray-500 text-sm">Akan terisi otomatis saat memilih layanan</small>
+                            <div class="relative">
+                                <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-500 font-semibold">Rp</span>
+                                <input type="text" inputmode="numeric" autocomplete="off" data-rupiah name="amount" id="modal-amount"
+                                    class="w-full border rounded pl-10 pr-3 py-2" placeholder="0"
+                                    required>
+                            </div>
+                            <small id="amount-hint" class="text-gray-500 text-sm">Akan terisi otomatis saat memilih layanan</small>
                         </div>
 
                         <!-- Income Fields -->
@@ -251,10 +254,22 @@
                             </div>
 
                             <div id="payment-summary" class="mb-4 p-3 bg-gray-50 border border-gray-200 rounded-lg text-sm" style="display:none;">
-                                <div class="flex justify-between"><span>Harga Properti</span><span class="font-semibold" id="summary-price">Rp 0</span></div>
-                                <div class="flex justify-between"><span>Sudah Dibayar</span><span class="font-semibold text-green-600" id="summary-paid">Rp 0</span></div>
-                                <div class="flex justify-between border-t mt-1 pt-1"><span>Sisa Tagihan</span><span class="font-bold text-red-600" id="summary-remaining">Rp 0</span></div>
-                                <div class="flex justify-between mt-1"><span>Status</span><span id="summary-status"></span></div>
+                                <div class="flex items-center justify-between mb-2 pb-1.5 border-b border-black/10">
+                                    <span class="font-semibold text-gray-700 text-xs uppercase tracking-wide">Ringkasan</span>
+                                    <span id="summary-category-badge" class="inline-block px-2 py-0.5 rounded text-xs font-semibold"></span>
+                                </div>
+                                <div id="summary-property-rows" class="space-y-1">
+                                    <div class="flex justify-between"><span>Harga Properti</span><span class="font-semibold" id="summary-price">Rp 0</span></div>
+                                    <div class="flex justify-between"><span>Sudah Dibayar</span><span class="font-semibold text-green-600" id="summary-paid">Rp 0</span></div>
+                                    <div class="flex justify-between"><span id="summary-input-label">Pembayaran Ini</span><span class="font-semibold text-blue-600" id="summary-input-amount">+ Rp 0</span></div>
+                                    <div class="flex justify-between border-t border-black/10 mt-1 pt-1"><span>Sisa Tagihan</span><span class="font-bold text-red-600" id="summary-remaining">Rp 0</span></div>
+                                    <div class="flex justify-between mt-1"><span>Status</span><span id="summary-status"></span></div>
+                                </div>
+                                <div id="summary-notary-rows" class="space-y-1" style="display:none;">
+                                    <div class="flex justify-between"><span>Unit Terkait</span><span class="font-semibold text-gray-800" id="summary-notary-unit">-</span></div>
+                                    <div class="flex justify-between"><span>Nominal Biaya Legalitas</span><span class="font-bold text-purple-700" id="summary-notary-amount">Rp 0</span></div>
+                                    <p class="text-xs text-purple-700 pt-1 border-t border-purple-200">Biaya di luar harga properti (tidak mengurangi sisa tagihan unit).</p>
+                                </div>
                             </div>
 
                             <div class="mb-4">
@@ -337,7 +352,7 @@
                         </button>
                         <!-- Batal Button -->
                         <button type="button" onclick="closeModal()"
-                            class="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm transition-colors duration-200">
+                            class="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-100 focus:outline-none sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm">
                             Batal
                         </button>
                     </div>
@@ -357,14 +372,146 @@
     <script>
         // Property payment categories (reduce outstanding balance)
         const propertyPaymentCategories = @json(\App\Models\Transaction::PROPERTY_PAYMENT_CATEGORIES);
+        let propertyOptions = @json($propertyOptions ?? []);
         let editingTransactionId = null;
+        let editingServiceId = null;
         let summaryRequest = null;
+        let currentPaymentSummary = null;
+
+        const categorySummaryConfig = {
+            'Penjualan Properti': {
+                label: 'Pelunasan Properti',
+                inputLabel: 'Nominal Pelunasan',
+                panelClass: 'bg-green-50 border-green-200',
+                badgeClass: 'bg-green-100 text-green-800',
+                hint: 'Terisi otomatis sesuai sisa tagihan properti',
+                isNotary: false
+            },
+            'Pembayaran Termin': {
+                label: 'Pembayaran Termin',
+                inputLabel: 'Pembayaran Termin Ini',
+                panelClass: 'bg-blue-50 border-blue-200',
+                badgeClass: 'bg-blue-100 text-blue-800',
+                hint: 'Masukkan nominal pembayaran termin sesuai cicilan',
+                isNotary: false
+            },
+            'DP Pembelian Properti': {
+                label: 'Uang Muka / DP',
+                inputLabel: 'Uang Muka (DP) Ini',
+                panelClass: 'bg-amber-50 border-amber-200',
+                badgeClass: 'bg-amber-100 text-amber-800',
+                hint: 'Masukkan nominal uang muka (DP) pembelian',
+                isNotary: false
+            },
+            'Biaya Notaris & Legalisasi': {
+                label: 'Biaya Legalisasi & Notaris',
+                inputLabel: 'Nominal Biaya Legalitas',
+                panelClass: 'bg-purple-50 border-purple-200',
+                badgeClass: 'bg-purple-100 text-purple-800',
+                hint: 'Masukkan nominal biaya notaris & legalisasi secara manual (di luar harga properti)',
+                isNotary: true
+            }
+        };
+
+        function getCategoryConfig(category) {
+            return categorySummaryConfig[category] || categorySummaryConfig['Penjualan Properti'];
+        }
+
+        function parseAmountInput() {
+            const digits = String($('#modal-amount').val() || '').replace(/\D/g, '');
+            return digits ? parseInt(digits, 10) : 0;
+        }
+
+        function propertyMatchesCategory(property, category) {
+            // Preserve the transaction's own property in edit mode even if it is now lunas
+            if (editingServiceId && String(property.id) === String(editingServiceId)) {
+                return true;
+            }
+
+            if (category === 'DP Pembelian Properti') {
+                return property.payment_status === 'belum_bayar';
+            }
+            if (category === 'Pembayaran Termin' || category === 'Penjualan Properti') {
+                return property.payment_status !== 'lunas';
+            }
+            // Biaya Notaris & Legalisasi: all properties allowed
+            return true;
+        }
+
+        function populatePropertyDropdown(preferredServiceId = null) {
+            const select = $('#modal-service-id');
+            const category = $('#modal-income-category').val();
+            const targetId = preferredServiceId !== null ? String(preferredServiceId) : String(select.val() || '');
+            const filtered = propertyOptions.filter(p => propertyMatchesCategory(p, category));
+
+            select.empty();
+            select.append('<option value="">Pilih Properti / Layanan</option>');
+
+            if (filtered.length === 0) {
+                select.append('<option value="" disabled>Tidak ada properti sesuai kategori ini</option>');
+            } else {
+                filtered.forEach(function(p) {
+                    let label = p.name;
+                    if (category === 'Biaya Notaris & Legalisasi') {
+                        if (p.payment_status === 'lunas') {
+                            label = `${p.name} (Lunas)`;
+                        } else if (p.payment_status === 'cicilan') {
+                            label = `${p.name} (Cicilan)`;
+                        }
+                    } else {
+                        let suffix;
+                        if (p.payment_status === 'lunas') {
+                            suffix = 'Lunas';
+                        } else if (p.payment_status === 'cicilan') {
+                            suffix = `Sisa: ${formatRupiah(p.remaining)}`;
+                        } else {
+                            suffix = formatRupiah(p.price);
+                        }
+                        label = `${p.name} (${suffix})`;
+                    }
+
+                    const option = $('<option></option>')
+                        .val(p.id)
+                        .attr('data-price', p.price)
+                        .attr('data-name', p.name)
+                        .text(label);
+                    select.append(option);
+                });
+            }
+
+            const hasTarget = targetId && filtered.some(p => String(p.id) === targetId);
+            if (hasTarget) {
+                select.val(targetId);
+            } else {
+                select.val('');
+                $('#payment-summary').hide();
+                if ($('#modal-radio-income').is(':checked')) {
+                    $('#modal-amount').val('').removeClass('bg-gray-100');
+                }
+            }
+        }
+
+        function refreshPropertyOptions(onDone) {
+            $.get('{{ route('transaksi.properties') }}')
+                .done(function(res) {
+                    if (res && Array.isArray(res.data)) {
+                        propertyOptions = res.data;
+                        populatePropertyDropdown();
+                    }
+                    if (typeof onDone === 'function') {
+                        onDone();
+                    }
+                });
+        }
 
         function formatRupiah(value) {
             return 'Rp ' + (parseInt(value) || 0).toLocaleString('id-ID');
         }
 
         function paymentStatusBadge(status) {
+            if (status === 'overpay') {
+                return '<span class="inline-block px-2 py-0.5 rounded text-xs font-semibold bg-red-100 text-red-700">Melebihi Sisa Tagihan</span>';
+            }
             if (status === 'lunas') {
                 return '<span class="inline-block px-2 py-0.5 rounded text-xs font-semibold bg-green-100 text-green-700">Lunas</span>';
             }
@@ -378,41 +525,134 @@
             return propertyPaymentCategories.includes($('#modal-income-category').val());
         }
 
-        // Load payment summary for selected property; optionally autofill amount with remaining balance
-        function loadPaymentSummary(autofill) {
+        function renderPaymentSummary() {
             const serviceId = $('#modal-service-id').val();
             const panel = $('#payment-summary');
+            const category = $('#modal-income-category').val();
+            const config = getCategoryConfig(category);
 
-            if (summaryRequest) {
-                summaryRequest.abort();
-            }
+            $('#amount-hint').text(config.hint);
 
             if (!serviceId || !$('#modal-radio-income').is(':checked')) {
                 panel.hide();
                 return;
             }
 
+            const inputAmount = parseAmountInput();
+            panel.attr('class', `mb-4 p-3 border rounded-lg text-sm ${config.panelClass}`);
+            $('#summary-category-badge')
+                .attr('class', `inline-block px-2 py-0.5 rounded text-xs font-semibold ${config.badgeClass}`)
+                .text(config.label);
+
+            if (config.isNotary) {
+                const selectedOpt = $('#modal-service-id option:selected');
+                const unitName = selectedOpt.attr('data-name') || selectedOpt.text();
+                $('#summary-property-rows').hide();
+                $('#summary-notary-rows').show();
+                $('#summary-notary-unit').text(unitName);
+                $('#summary-notary-amount').text(formatRupiah(inputAmount));
+                panel.show();
+                return;
+            }
+
+            if (!currentPaymentSummary) {
+                panel.hide();
+                return;
+            }
+
+            const price = currentPaymentSummary.price;
+            const paidBefore = currentPaymentSummary.paid;
+            const totalAfter = paidBefore + inputAmount;
+            const rawRemaining = price - totalAfter;
+            const isOverpay = inputAmount > currentPaymentSummary.remaining;
+            const projectedRemaining = Math.max(rawRemaining, 0);
+
+            let projectedStatus = 'belum_bayar';
+            if (isOverpay) {
+                projectedStatus = 'overpay';
+            } else if (price > 0 && projectedRemaining === 0) {
+                projectedStatus = 'lunas';
+            } else if (totalAfter > 0) {
+                projectedStatus = 'cicilan';
+            }
+
+            let inputDisplay = `+ ${formatRupiah(inputAmount)}`;
+            if (category === 'DP Pembelian Properti' && price > 0 && inputAmount > 0) {
+                const pct = ((inputAmount / price) * 100).toFixed(1).replace('.', ',');
+                inputDisplay += ` (${pct}%)`;
+            }
+
+            $('#summary-notary-rows').hide();
+            $('#summary-property-rows').show();
+            $('#summary-price').text(formatRupiah(price));
+            $('#summary-paid').text(formatRupiah(paidBefore));
+            $('#summary-input-label').text(config.inputLabel);
+            $('#summary-input-amount').text(inputDisplay);
+
+            const remainingEl = $('#summary-remaining');
+            if (isOverpay) {
+                remainingEl.removeClass('text-green-600').addClass('text-red-600')
+                    .text(`Lebih ${formatRupiah(Math.abs(rawRemaining))}`);
+            } else if (projectedRemaining === 0) {
+                remainingEl.removeClass('text-red-600').addClass('text-green-600')
+                    .text('Rp 0');
+            } else {
+                remainingEl.removeClass('text-green-600').addClass('text-red-600')
+                    .text(formatRupiah(projectedRemaining));
+            }
+
+            $('#summary-status').html(paymentStatusBadge(projectedStatus));
+            panel.show();
+        }
+
+        // Load payment summary for selected property; optionally autofill amount with remaining balance
+        function loadPaymentSummary(autofill) {
+            const serviceId = $('#modal-service-id').val();
+            const panel = $('#payment-summary');
+            const category = $('#modal-income-category').val();
+            const config = getCategoryConfig(category);
+
+            $('#amount-hint').text(config.hint);
+
+            if (summaryRequest) {
+                summaryRequest.abort();
+            }
+
+            if (!serviceId || !$('#modal-radio-income').is(':checked')) {
+                currentPaymentSummary = null;
+                panel.hide();
+                return;
+            }
+
+            const amountInput = $('#modal-amount');
+            if (config.isNotary) {
+                currentPaymentSummary = null;
+                if (autofill && amountInput.hasClass('bg-gray-100')) {
+                    amountInput.val('').removeClass('bg-gray-100');
+                }
+                renderPaymentSummary();
+                return;
+            }
+
             const url = `{{ route('transaksi.payment-summary', ':id') }}`.replace(':id', serviceId);
             summaryRequest = $.get(url, editingTransactionId ? { exclude: editingTransactionId } : {})
                 .done(function(summary) {
-                    $('#summary-price').text(formatRupiah(summary.price));
-                    $('#summary-paid').text(formatRupiah(summary.paid));
-                    $('#summary-remaining').text(formatRupiah(summary.remaining));
-                    $('#summary-status').html(paymentStatusBadge(summary.status));
-                    panel.show();
+                    currentPaymentSummary = summary;
 
-                    const amountInput = $('#modal-amount');
-                    if (isPropertyPaymentCategory()) {
-                        amountInput.attr('max', summary.remaining > 0 ? summary.remaining : null);
-                        if (autofill) {
-                            amountInput.val(summary.remaining > 0 ? summary.remaining : '').addClass('bg-gray-100');
+                    if (autofill) {
+                        const shouldFill = category === 'Penjualan Properti' ||
+                            !amountInput.val() ||
+                            amountInput.hasClass('bg-gray-100');
+                        if (shouldFill) {
+                            amountInput.val(summary.remaining > 0 ? window.formatRupiahDigits(summary.remaining) : '').addClass('bg-gray-100');
                         }
-                    } else {
-                        amountInput.removeAttr('max');
                     }
+
+                    renderPaymentSummary();
                 })
                 .fail(function(xhr, status) {
                     if (status !== 'abort') {
+                        currentPaymentSummary = null;
                         panel.hide();
                     }
                 });
@@ -546,7 +786,7 @@
 
             // --- Clear Filter Button ---
             $('#clear-filter-btn').on('click', function() {
-                $('#month-filter').val('{{ date('Y-m') }}');
+                $('#month-filter').val('');
                 table.ajax.reload();
             });
 
@@ -561,6 +801,9 @@
             $('#modal-radio-income').on('change', function(e, skipAutofill) {
                 $('#modal-income-fields').show();
                 $('#modal-expense-fields').hide();
+                if (!skipAutofill) {
+                    populatePropertyDropdown();
+                }
                 // Auto-fill amount with remaining balance when switching back to income
                 loadPaymentSummary(!skipAutofill);
             });
@@ -582,12 +825,15 @@
 
             // Recalculate when income category changes (termin / pelunasan / biaya notaris)
             $('#modal-income-category').on('change', function() {
+                populatePropertyDropdown();
                 loadPaymentSummary(true);
             });
 
-            // Allow manual editing of amount field when user focuses on it
+            // Allow manual editing of amount field when user focuses on it and update summary live
             $('#modal-amount').on('focus', function() {
                 $(this).removeClass('bg-gray-100');
+            }).on('input', function() {
+                renderPaymentSummary();
             });
 
             // --- Form Submit Handler ---
@@ -612,6 +858,7 @@
                         $('#transaction-modal').addClass('hidden');
                         showNotification(res.message, 'success');
                         table.ajax.reload();
+                        refreshPropertyOptions();
                     },
                     error: function(xhr) {
                         if (xhr.status === 422 && xhr.responseJSON && xhr.responseJSON.errors) {
@@ -644,11 +891,15 @@
             resetForm();
             if (mode === 'create') {
                 editingTransactionId = null;
+                editingServiceId = null;
                 $('#modal-title').text('Tambah Transaksi');
                 $('#_method').val('POST');
                 $('#transaction-form').removeData('action');
+                populatePropertyDropdown('');
+                refreshPropertyOptions();
             } else {
                 editingTransactionId = id;
+                editingServiceId = null;
                 $('#modal-title').text('Edit Transaksi');
                 $('#_method').val('PUT');
                 $('#transaction-form').data('action', `/transaksi/${id}`);
@@ -670,6 +921,7 @@
             $('.border-red-500').removeClass('border-red-500');
             // Remove gray background from amount field
             $('#modal-amount').removeClass('bg-gray-100').removeAttr('max');
+            currentPaymentSummary = null;
             $('#payment-summary').hide();
             $('#agent-commission-panel').show();
             $('#bank-detail-text').text('Silakan pilih agen untuk menampilkan nomor rekening.');
@@ -689,12 +941,13 @@
             $.get(`{{ route('transaksi.show', ':id') }}`.replace(':id', id))
                 .done(function(data) {
                     console.log('Transaction data received:', data); // Debug log
+                    editingServiceId = data.service_id || null;
                     $('#modal-transaction-date').val(data.transaction_date || '{{ date('Y-m-d') }}');
-                    $('#modal-service-id').val(data.service_id || '');
                     $('#modal-payment-method').val(data.payment_method || $('#modal-payment-method option:first').val());
                     $('#modal-notary-notes').val(data.notary_notes || '');
                     if (data.type === 'income') {
                         $('#modal-income-category').val(data.category || 'Penjualan Properti');
+                        populatePropertyDropdown(data.service_id || '');
                         $('#modal-radio-income').prop('checked', true).trigger('change', [true]);
                     } else {
                         $('#modal-expense-category').val(data.category || 'Operasional Kantor');
@@ -703,7 +956,10 @@
                         $('#modal-agent-id').val(data.agent_id || '');
                         updateAgentBankInfo(document.getElementById('modal-agent-id'));
                     }
-                    $('#modal-amount').val(data.amount || '');
+                    $('#modal-amount').val(data.amount ? window.formatRupiahDigits(data.amount) : '');
+                    if (data.type === 'income') {
+                        renderPaymentSummary();
+                    }
 
                     @if (auth()->user()->role === 'admin')
                     $('#modal-user-id').val(data.user_id || '');
@@ -742,6 +998,7 @@
                         success: function(res) {
                             showNotification(res.message, 'success');
                             table.ajax.reload();
+                            refreshPropertyOptions();
                         },
                         error: function(xhr) {
                             showNotification('Gagal menghapus transaksi', 'error');
@@ -768,8 +1025,8 @@
             const selected = serviceSelect.options[serviceSelect.selectedIndex];
             const price = parseFloat(selected.getAttribute('data-price')) || 0;
             if (price > 0 && $('#modal-radio-expense').is(':checked')) {
-                const commission = price * 0.05;
-                $('#modal-amount').val(commission);
+                const commission = Math.round(price * 0.05);
+                $('#modal-amount').val(window.formatRupiahDigits(commission));
             }
         }
 

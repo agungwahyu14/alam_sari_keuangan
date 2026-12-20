@@ -19,7 +19,8 @@ class StoreTransactionRequest extends FormRequest
     }
 
     /**
-     * Map the form's income/expense category field into a single category.
+     * Map the form's income/expense category field into a single category
+     * and normalize Indonesian Rupiah formatted amount (e.g. "150.000.000" -> "150000000").
      */
     protected function prepareForValidation(): void
     {
@@ -27,7 +28,20 @@ class StoreTransactionRequest extends FormRequest
             ? $this->input('expense_category')
             : $this->input('income_category');
 
-        $this->merge(['category' => $category ?: null]);
+        $amount = $this->input('amount');
+        if (is_string($amount)) {
+            $cleaned = preg_replace('/^Rp\.?\s*/i', '', trim($amount));
+            if (preg_match('/^\d{1,3}(\.\d{3})+$/', $cleaned)) {
+                $amount = str_replace('.', '', $cleaned);
+            } else {
+                $amount = $cleaned;
+            }
+        }
+
+        $this->merge([
+            'category' => $category ?: null,
+            'amount' => $amount,
+        ]);
     }
 
     /**
