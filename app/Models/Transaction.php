@@ -10,6 +10,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *
  * @property int $id
  * @property string $type
+ * @property string|null $category
+ * @property string|null $payment_method
+ * @property string|null $notary_notes
  * @property int $amount
  * @property string|null $description
  * @property string $transaction_date
@@ -25,12 +28,49 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Transaction extends Model
 {
 	/**
+	 * Agent commission rate (5%).
+	 */
+	public const COMMISSION_RATE = 0.05;
+
+	/**
+	 * Expense category for paid agent commission.
+	 */
+	public const CATEGORY_AGENT_COMMISSION = 'Komisi Perantara';
+
+	/**
+	 * Income categories that reduce the property's outstanding balance.
+	 * Legacy income rows without a category are treated as property payments.
+	 */
+	public const PROPERTY_PAYMENT_CATEGORIES = [
+		'Penjualan Properti',
+		'Pembayaran Termin',
+		'DP Pembelian Properti',
+	];
+
+	public const INCOME_CATEGORIES = [
+		'Penjualan Properti',
+		'Pembayaran Termin',
+		'Biaya Notaris & Legalisasi',
+		'DP Pembelian Properti',
+	];
+
+	public const EXPENSE_CATEGORIES = [
+		'Komisi Perantara',
+		'Operasional Kantor',
+		'Biaya Legalitas Notaris',
+		'Perizinan & Pajak',
+	];
+
+	/**
 	 * The attributes that are mass assignable.
 	 *
 	 * @var array<int, string>
 	 */
 	protected $fillable = [
 		'type',
+		'category',
+		'payment_method',
+		'notary_notes',
 		'amount',
 		'description',
 		'transaction_date',
@@ -76,5 +116,30 @@ class Transaction extends Model
 	public function agent(): BelongsTo
 	{
 		return $this->belongsTo(User::class, 'agent_id');
+	}
+
+	/**
+	 * Scope: income rows that count as property payments (DP, termin, pelunasan).
+	 */
+	public function scopePropertyPayments($query)
+	{
+		return $query->where('type', 'income')
+			->where(function ($q) {
+				$q->whereNull('category')
+					->orWhereIn('category', self::PROPERTY_PAYMENT_CATEGORIES);
+			});
+	}
+
+	/**
+	 * Scope: expense rows excluding paid agent commission
+	 * (commission is already accrued at 5% in profit & loss).
+	 */
+	public function scopeOperationalExpenses($query)
+	{
+		return $query->where('type', 'expense')
+			->where(function ($q) {
+				$q->whereNull('category')
+					->orWhere('category', '!=', self::CATEGORY_AGENT_COMMISSION);
+			});
 	}
 }

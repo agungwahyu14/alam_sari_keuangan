@@ -136,8 +136,8 @@ class DashboardController extends Controller
         // Employee count (only shown to admins)
         $employeeCount = auth()->user()->role === 'admin' ? User::whereIn('role', ['agen', 'karyawan'])->count() : 0;
         
-        // Total salary this month (35% of income)
-        $totalSalaries = $currentMonthIncome * 0.35;
+        // Total agent commission this month (5% of income)
+        $totalSalaries = $currentMonthIncome * Transaction::COMMISSION_RATE;
         
         // Profit margin calculation
         $profitMargin = $currentMonthIncome > 0 ? (($netProfit / $currentMonthIncome) * 100) : 0;

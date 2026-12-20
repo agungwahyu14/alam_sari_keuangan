@@ -2,7 +2,11 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Service;
+use App\Models\Transaction;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreTransactionRequest extends FormRequest
 {
@@ -12,6 +16,18 @@ class StoreTransactionRequest extends FormRequest
     public function authorize(): bool
     {
         return true;
+    }
+
+    /**
+     * Map the form's income/expense category field into a single category.
+     */
+    protected function prepareForValidation(): void
+    {
+        $category = $this->input('type') === 'expense'
+            ? $this->input('expense_category')
+            : $this->input('income_category');
+
+        $this->merge(['category' => $category ?: null]);
     }
 
     /**
@@ -27,6 +43,14 @@ class StoreTransactionRequest extends FormRequest
             'transaction_date' => 'required|date',
             'service_id' => 'required_if:type,income|nullable|exists:services,id',
             'description' => 'required_if:type,expense|nullable|string',
+            'category' => [
+                'nullable',
+                'string',
+                Rule::in($this->input('type') === 'expense' ? Transaction::EXPENSE_CATEGORIES : Transaction::INCOME_CATEGORIES),
+            ],
+            'payment_method' => 'nullable|string|max:100',
+            'notary_notes' => 'nullable|string|max:255',
+            'agent_id' => 'nullable|exists:users,id',
         ];
 
         // For admin users, user_id is required for income transactions
@@ -39,6 +63,47 @@ class StoreTransactionRequest extends FormRequest
         }
 
         return $rules;
+    }
+
+    /**
+     * Prevent property payments from exceeding the outstanding balance.
+     */
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator) {
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
+
+            if ($this->input('type') !== 'income' || !$this->filled('service_id')) {
+                return;
+            }
+
+            $category = $this->input('category');
+            if ($category !== null && !in_array($category, Transaction::PROPERTY_PAYMENT_CATEGORIES, true)) {
+                return;
+            }
+
+            $service = Service::find($this->input('service_id'));
+            if (!$service) {
+                return;
+            }
+
+            $current = $this->route('transaksi');
+            $summary = $service->paymentSummary($current instanceof Transaction ? $current->id : null);
+
+            if ($summary['remaining'] <= 0) {
+                $validator->errors()->add('service_id', 'Properti ini sudah lunas, tidak ada sisa tagihan.');
+                return;
+            }
+
+            if ((int) $this->input('amount') > $summary['remaining']) {
+                $validator->errors()->add(
+                    'amount',
+                    'Nominal melebihi sisa tagihan (Rp ' . number_format($summary['remaining'], 0, ',', '.') . ').'
+                );
+            }
+        });
     }
 
     /**
@@ -62,6 +127,8 @@ class StoreTransactionRequest extends FormRequest
             'service_id.exists' => 'Layanan yang dipilih tidak valid.',
             'description.required_if' => 'Keterangan harus diisi untuk transaksi pengeluaran.',
             'description.string' => 'Keterangan harus berupa teks.',
+            'category.in' => 'Kategori transaksi tidak valid.',
+            'agent_id.exists' => 'Agen yang dipilih tidak valid.',
         ];
     }
 }

@@ -7,6 +7,7 @@ use App\Models\Transaction;
 use App\Models\Service;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\File;
 use Barryvdh\DomPDF\Facade\Pdf;
 
 class LaporanController extends Controller
@@ -133,30 +134,12 @@ class LaporanController extends Controller
         $startDate = $request->input('start_date', Carbon::now()->startOfMonth()->toDateString());
         $endDate = $request->input('end_date', Carbon::now()->endOfMonth()->toDateString());
 
-        $baseQuery = Transaction::whereBetween('transaction_date', [$startDate, $endDate]);
+        $data = $this->getProfitLossData($startDate, $endDate);
 
-        // Role-based filtering for employees
-        if (auth()->user() && auth()->user()->role === 'agen') {
-            $baseQuery->where('user_id', auth()->id());
-        }
-
-        $income = (clone $baseQuery)->where('type', 'income')->sum('amount');
-        $operationalExpenses = (clone $baseQuery)->where('type', 'expense')->sum('amount');
-
-        // Calculate employee salaries (35% of income)
-        $employeeCosts = $income * 0.35;
-        $totalExpenses = $employeeCosts + $operationalExpenses;
-        $netProfit = $income - $totalExpenses;
-
-        return response()->json([
-            'revenue' => $income,
-            'employee_costs' => $employeeCosts,
-            'operational_expenses' => $operationalExpenses,
-            'total_expenses' => $totalExpenses,
-            'net_profit' => $netProfit,
-            'profit_margin' => $income > 0 ? ($netProfit / $income) * 100 : 0,
+        return response()->json(array_merge($data, [
+            'profit_margin' => $data['revenue'] > 0 ? ($data['net_profit'] / $data['revenue']) * 100 : 0,
             'period' => $startDate . ' to ' . $endDate
-        ]);
+        ]));
     }
 
     // Ringkasan Pendapatan per Layanan
@@ -274,10 +257,8 @@ class LaporanController extends Controller
 
         $data = $this->getCashFlowData($startDate, $endDate);
 
-        $pdf = Pdf::loadView('laporan.pdf.cash-flow', compact('data', 'startDate', 'endDate'))
-            ->setPaper('a4', 'portrait');
-
-        return $pdf->download('laporan-arus-kas-' . $startDate . '-to-' . $endDate . '.pdf');
+        return $this->downloadPdf('laporan.pdf.cash-flow', compact('data', 'startDate', 'endDate'),
+            'laporan-arus-kas-' . $startDate . '-to-' . $endDate . '.pdf');
     }
 
     public function downloadProfitLossPdf(Request $request)
@@ -291,10 +272,8 @@ class LaporanController extends Controller
 
         $data = $this->getProfitLossData($startDate, $endDate);
 
-        $pdf = Pdf::loadView('laporan.pdf.profit-loss', compact('data', 'startDate', 'endDate'))
-            ->setPaper('a4', 'portrait');
-
-        return $pdf->download('laporan-laba-rugi-' . $startDate . '-to-' . $endDate . '.pdf');
+        return $this->downloadPdf('laporan.pdf.profit-loss', compact('data', 'startDate', 'endDate'),
+            'laporan-laba-rugi-' . $startDate . '-to-' . $endDate . '.pdf');
     }
 
     public function downloadServiceRevenuePdf(Request $request)
@@ -308,10 +287,29 @@ class LaporanController extends Controller
 
         $data = $this->getServiceRevenueData($startDate, $endDate);
 
-        $pdf = Pdf::loadView('laporan.pdf.service-revenue', compact('data', 'startDate', 'endDate'))
-            ->setPaper('a4', 'portrait');
+        return $this->downloadPdf('laporan.pdf.service-revenue', compact('data', 'startDate', 'endDate'),
+            'laporan-pendapatan-layanan-' . $startDate . '-to-' . $endDate . '.pdf');
+    }
 
-        return $pdf->download('laporan-pendapatan-layanan-' . $startDate . '-to-' . $endDate . '.pdf');
+    /**
+     * Render a PDF view and return it as a download.
+     * Ensures the DomPDF font cache directory exists and returns a clear JSON error on failure.
+     */
+    private function downloadPdf(string $view, array $viewData, string $filename)
+    {
+        try {
+            File::ensureDirectoryExists(storage_path('fonts'));
+
+            return Pdf::loadView($view, $viewData)
+                ->setPaper('a4', 'portrait')
+                ->download($filename);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'message' => 'Gagal membuat file PDF. Silakan coba lagi atau hubungi administrator.'
+            ], 500);
+        }
     }
 
     // Download Salary Slip PDF for Employee
@@ -411,8 +409,11 @@ class LaporanController extends Controller
         }
 
         $income = (clone $baseQuery)->where('type', 'income')->sum('amount');
-        $operationalExpenses = (clone $baseQuery)->where('type', 'expense')->sum('amount');
-        $employeeCosts = $income * 0.35;
+        // Commission accrued at 5% of property sales (DP, termin, pelunasan)
+        $commissionBase = (clone $baseQuery)->propertyPayments()->sum('amount');
+        $employeeCosts = $commissionBase * Transaction::COMMISSION_RATE;
+        // Paid agent commission is excluded to avoid double counting with the accrual above
+        $operationalExpenses = (clone $baseQuery)->operationalExpenses()->sum('amount');
         $totalExpenses = $employeeCosts + $operationalExpenses;
 
         return [

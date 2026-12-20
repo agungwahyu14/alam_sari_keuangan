@@ -135,7 +135,7 @@
 <body>
     <div class="header">
         <div style="text-align: center; margin-bottom: 20px;">
-            <img src="/public/AlamSari.png" alt="Alam Sari Properti" style="max-width: 150px; height: auto;" />
+            <img src="{{ public_path('AlamSari.png') }}" alt="Alam Sari Properti" style="max-width: 150px; height: auto;" />
         </div>
         <div class="company-name">Manajemen Keuangan</div>
         <div class="report-title">LAPORAN LABA RUGI</div>
@@ -171,7 +171,7 @@
                 <td></td>
             </tr>
             <tr>
-                <td style="padding-left: 20px;">Biaya Karyawan (35% dari pendapatan)</td>
+                <td style="padding-left: 20px;">Beban Komisi Agen (5% dari penjualan properti)</td>
                 <td class="amount expense">Rp {{ number_format($data['employee_costs'], 0, ',', '.') }}</td>
             </tr>
             <tr>
@@ -211,8 +211,13 @@
                 </td>
             </tr>
             <tr>
-                <td>Rasio Biaya Karyawan</td>
-                <td class="amount">35.0%</td>
+                <td>Rasio Beban Komisi Agen</td>
+                <td class="amount">
+                    @php
+                        $commissionRatio = $data['revenue'] > 0 ? ($data['employee_costs'] / $data['revenue']) * 100 : 0;
+                    @endphp
+                    {{ number_format($commissionRatio, 1) }}%
+                </td>
             </tr>
             <tr>
                 <td>Rasio Biaya Operasional</td>

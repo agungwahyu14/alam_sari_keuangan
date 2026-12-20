@@ -17,6 +17,9 @@ Route::middleware(['auth'])->group(function () {
     // Transaction DataTables AJAX data
     Route::get('transaksi/data', [App\Http\Controllers\TransactionController::class, 'data'])->name('transaksi.data');
 
+    // Payment summary (harga, total bayar, sisa, status) per property
+    Route::get('transaksi/payment-summary/{service}', [App\Http\Controllers\TransactionController::class, 'paymentSummary'])->name('transaksi.payment-summary');
+
     // Full resource routes for transactions
     Route::resource('transaksi', App\Http\Controllers\TransactionController::class);
 

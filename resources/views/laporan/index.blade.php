@@ -1022,7 +1022,49 @@
             const startDate = $('#start-date').val();
             const endDate = $('#end-date').val();
             const url = `{{ url('/laporan/download') }}/${reportType}?start_date=${startDate}&end_date=${endDate}`;
-            window.open(url, '_blank');
+
+            showAlert('Menyiapkan file PDF...', 'info');
+
+            fetch(url, {
+                    credentials: 'same-origin',
+                    headers: {
+                        'Accept': 'application/pdf, application/json'
+                    }
+                })
+                .then(async function(response) {
+                    const contentType = response.headers.get('content-type') || '';
+                    if (!response.ok || !contentType.includes('application/pdf')) {
+                        let message = 'Gagal mengunduh PDF (status ' + response.status + ').';
+                        if (contentType.includes('application/json')) {
+                            const body = await response.json().catch(() => ({}));
+                            if (body.message) {
+                                message = body.message;
+                            }
+                        } else if (response.redirected || response.status === 401 || response.status === 419) {
+                            message = 'Sesi login berakhir. Silakan login ulang lalu coba lagi.';
+                        }
+                        throw new Error(message);
+                    }
+
+                    const disposition = response.headers.get('content-disposition') || '';
+                    const match = disposition.match(/filename="?([^";]+)"?/);
+                    const filename = match ? match[1] : `laporan-${reportType}-${startDate}-to-${endDate}.pdf`;
+                    const blob = await response.blob();
+
+                    const link = document.createElement('a');
+                    link.href = URL.createObjectURL(blob);
+                    link.download = filename;
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+
+                    showAlert('PDF berhasil diunduh.', 'success');
+                })
+                .catch(function(error) {
+                    console.error('PDF download error:', error);
+                    showAlert(error.message || 'Gagal mengunduh PDF.', 'error');
+                });
         }
 
         // Commission report download - Agents work on commission only (5%)

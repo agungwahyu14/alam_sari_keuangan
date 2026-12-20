@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Service;
 use App\Models\Transaction;
 use App\Http\Requests\StoreTransactionRequest;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class TransactionController extends Controller
 {
@@ -49,6 +51,18 @@ class TransactionController extends Controller
             $transactions = $query->orderByDesc('transaction_date')
                                  ->orderByDesc('id')
                                  ->get();
+
+            // Attach payment summary (harga, total bayar, sisa, status) per property
+            $summaries = Service::whereIn('id', $transactions->pluck('service_id')->filter()->unique())
+                ->get()
+                ->mapWithKeys(fn ($service) => [$service->id => $service->paymentSummary()]);
+
+            $transactions->each(function ($transaction) use ($summaries) {
+                $transaction->setAttribute(
+                    'payment_summary',
+                    $transaction->type === 'income' ? $summaries->get($transaction->service_id) : null
+                );
+            });
                 
             return response()->json([
                 'draw' => request()->get('draw'),
@@ -60,6 +74,16 @@ class TransactionController extends Controller
             return response()->json(['error' => 'Gagal mengambil data transaksi.'], 500);
         }
     }
+    /**
+     * Return payment summary (harga, total bayar, sisa, status) for a property.
+     */
+    public function paymentSummary(Service $service)
+    {
+        $excludeId = request()->integer('exclude') ?: null;
+
+        return response()->json($service->paymentSummary($excludeId));
+    }
+
     public function create()
     {
         $services = \App\Models\Service::all();
@@ -72,14 +96,17 @@ class TransactionController extends Controller
      */
     public function store(StoreTransactionRequest $request)
     {
-        $data = $request->validated();
+        $data = $this->normalizeData($request->validated());
         
         // For employees, automatically set their user_id for income transactions
         if (auth()->user()->role === 'agen' && $data['type'] === 'income') {
             $data['user_id'] = auth()->id();
         }
         
-        $transaction = Transaction::create($data);
+        DB::transaction(function () use ($data) {
+            $transaction = Transaction::create($data);
+            $this->syncServiceStatus($transaction->service_id);
+        });
         
         // Return JSON for AJAX requests
         if ($request->expectsJson()) {
@@ -156,14 +183,21 @@ class TransactionController extends Controller
             abort(403, 'Anda hanya bisa mengedit transaksi Anda sendiri.');
         }
         
-        $data = $request->validated();
+        $data = $this->normalizeData($request->validated());
         
         // For employees, automatically set their user_id for income transactions
         if (auth()->user()->role === 'agen' && $data['type'] === 'income') {
             $data['user_id'] = auth()->id();
         }
         
-        $transaksi->update($data);
+        DB::transaction(function () use ($transaksi, $data) {
+            $previousServiceId = $transaksi->service_id;
+            $transaksi->update($data);
+            $this->syncServiceStatus($transaksi->service_id);
+            if ($previousServiceId !== $transaksi->service_id) {
+                $this->syncServiceStatus($previousServiceId);
+            }
+        });
         
         // Return JSON for AJAX requests
         if ($request->expectsJson()) {
@@ -187,7 +221,11 @@ class TransactionController extends Controller
             abort(403, 'Anda hanya bisa menghapus transaksi Anda sendiri.');
         }
         
-        $transaksi->delete();
+        DB::transaction(function () use ($transaksi) {
+            $serviceId = $transaksi->service_id;
+            $transaksi->delete();
+            $this->syncServiceStatus($serviceId);
+        });
         
         // Return JSON for AJAX requests
         if (request()->expectsJson()) {
@@ -196,5 +234,33 @@ class TransactionController extends Controller
         
         // Return with session flash for regular form submissions
         return redirect()->route('transaksi.index')->with('success', 'Transaksi berhasil dihapus!');
+    }
+
+    /**
+     * Keep only fields relevant to the transaction type.
+     */
+    private function normalizeData(array $data): array
+    {
+        if ($data['type'] === 'income') {
+            $data['agent_id'] = null;
+        } else {
+            $data['payment_method'] = null;
+            $data['notary_notes'] = null;
+            if (($data['category'] ?? null) !== Transaction::CATEGORY_AGENT_COMMISSION) {
+                $data['agent_id'] = null;
+            }
+        }
+
+        return $data;
+    }
+
+    /**
+     * Sync property status (available/pending/sold) with its payments.
+     */
+    private function syncServiceStatus(?int $serviceId): void
+    {
+        if ($serviceId) {
+            Service::find($serviceId)?->syncPaymentStatus();
+        }
     }
 }

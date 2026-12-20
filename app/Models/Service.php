@@ -42,4 +42,59 @@ class Service extends Model
 	protected $casts = [
 	    'price' => 'integer',
 	];
+
+	/**
+	 * Get the transactions related to this property.
+	 */
+	public function transactions()
+	{
+		return $this->hasMany(Transaction::class);
+	}
+
+	/**
+	 * Payment summary (harga, total bayar, sisa, status) for this property.
+	 */
+	public function paymentSummary(?int $excludeTransactionId = null): array
+	{
+		$paid = (int) $this->transactions()
+			->propertyPayments()
+			->when($excludeTransactionId, fn ($q) => $q->where('id', '!=', $excludeTransactionId))
+			->sum('amount');
+
+		$price = (int) $this->price;
+		$remaining = max($price - $paid, 0);
+
+		if ($price > 0 && $remaining === 0) {
+			$status = 'lunas';
+		} elseif ($paid > 0) {
+			$status = 'cicilan';
+		} else {
+			$status = 'belum_bayar';
+		}
+
+		return [
+			'price' => $price,
+			'paid' => $paid,
+			'remaining' => $remaining,
+			'status' => $status,
+		];
+	}
+
+	/**
+	 * Sync property status with its payment progress.
+	 */
+	public function syncPaymentStatus(): void
+	{
+		$summary = $this->paymentSummary();
+
+		$status = match ($summary['status']) {
+			'lunas' => 'sold',
+			'cicilan' => 'pending',
+			default => in_array($this->status, ['sold', 'pending'], true) ? 'available' : $this->status,
+		};
+
+		if ($status !== $this->status) {
+			$this->update(['status' => $status]);
+		}
+	}
 }

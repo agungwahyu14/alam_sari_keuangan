@@ -250,6 +250,13 @@
                                 </select>
                             </div>
 
+                            <div id="payment-summary" class="mb-4 p-3 bg-gray-50 border border-gray-200 rounded-lg text-sm" style="display:none;">
+                                <div class="flex justify-between"><span>Harga Properti</span><span class="font-semibold" id="summary-price">Rp 0</span></div>
+                                <div class="flex justify-between"><span>Sudah Dibayar</span><span class="font-semibold text-green-600" id="summary-paid">Rp 0</span></div>
+                                <div class="flex justify-between border-t mt-1 pt-1"><span>Sisa Tagihan</span><span class="font-bold text-red-600" id="summary-remaining">Rp 0</span></div>
+                                <div class="flex justify-between mt-1"><span>Status</span><span id="summary-status"></span></div>
+                            </div>
+
                             <div class="mb-4">
                                 <label for="modal-payment-method" class="block font-semibold mb-2">Metode Pembayaran</label>
                                 <select name="payment_method" id="modal-payment-method" class="w-full border rounded px-3 py-2">
@@ -348,12 +355,68 @@
     <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
     <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css" />
     <script>
-        // Store service prices in JavaScript object
-        const servicePrices = {
-            @foreach ($services ?? [] as $service)
-                '{{ $service->id }}': {{ $service->price }},
-            @endforeach
-        };
+        // Property payment categories (reduce outstanding balance)
+        const propertyPaymentCategories = @json(\App\Models\Transaction::PROPERTY_PAYMENT_CATEGORIES);
+        let editingTransactionId = null;
+        let summaryRequest = null;
+
+        function formatRupiah(value) {
+            return 'Rp ' + (parseInt(value) || 0).toLocaleString('id-ID');
+        }
+
+        function paymentStatusBadge(status) {
+            if (status === 'lunas') {
+                return '<span class="inline-block px-2 py-0.5 rounded text-xs font-semibold bg-green-100 text-green-700">Lunas</span>';
+            }
+            if (status === 'cicilan') {
+                return '<span class="inline-block px-2 py-0.5 rounded text-xs font-semibold bg-yellow-100 text-yellow-700">Belum Lunas</span>';
+            }
+            return '<span class="inline-block px-2 py-0.5 rounded text-xs font-semibold bg-gray-100 text-gray-600">Belum Ada Pembayaran</span>';
+        }
+
+        function isPropertyPaymentCategory() {
+            return propertyPaymentCategories.includes($('#modal-income-category').val());
+        }
+
+        // Load payment summary for selected property; optionally autofill amount with remaining balance
+        function loadPaymentSummary(autofill) {
+            const serviceId = $('#modal-service-id').val();
+            const panel = $('#payment-summary');
+
+            if (summaryRequest) {
+                summaryRequest.abort();
+            }
+
+            if (!serviceId || !$('#modal-radio-income').is(':checked')) {
+                panel.hide();
+                return;
+            }
+
+            const url = `{{ route('transaksi.payment-summary', ':id') }}`.replace(':id', serviceId);
+            summaryRequest = $.get(url, editingTransactionId ? { exclude: editingTransactionId } : {})
+                .done(function(summary) {
+                    $('#summary-price').text(formatRupiah(summary.price));
+                    $('#summary-paid').text(formatRupiah(summary.paid));
+                    $('#summary-remaining').text(formatRupiah(summary.remaining));
+                    $('#summary-status').html(paymentStatusBadge(summary.status));
+                    panel.show();
+
+                    const amountInput = $('#modal-amount');
+                    if (isPropertyPaymentCategory()) {
+                        amountInput.attr('max', summary.remaining > 0 ? summary.remaining : null);
+                        if (autofill) {
+                            amountInput.val(summary.remaining > 0 ? summary.remaining : '').addClass('bg-gray-100');
+                        }
+                    } else {
+                        amountInput.removeAttr('max');
+                    }
+                })
+                .fail(function(xhr, status) {
+                    if (status !== 'abort') {
+                        panel.hide();
+                    }
+                });
+        }
 
         // --- DataTables Initialization ---
         let table;
@@ -384,14 +447,20 @@
                     {
                         data: null,
                         render: function(row) {
-                            return row.service ? row.service.name : (row.type === 'expense' ?
+                            const label = row.service ? row.service.name : (row.type === 'expense' ?
                                 'Pengeluaran' : 'Pemasukan');
+                            if (row.payment_summary) {
+                                return `${label}<div class="mt-1">${paymentStatusBadge(row.payment_summary.status)}</div>` +
+                                    `<div class="text-xs text-gray-500">Sisa: ${formatRupiah(row.payment_summary.remaining)}</div>`;
+                            }
+                            return label;
                         }
                     },
                     {
                         data: 'description',
-                        render: function(data) {
-                            return data ? data : '-';
+                        render: function(data, type, row) {
+                            const parts = [row.category, data, row.notary_notes].filter(Boolean);
+                            return parts.length ? parts.join(' - ') : '-';
                         }
                     },
                     {
@@ -489,34 +558,31 @@
             });
 
             // --- Modal and Form Logic ---
-            $('#modal-radio-income').on('change', function() {
+            $('#modal-radio-income').on('change', function(e, skipAutofill) {
                 $('#modal-income-fields').show();
                 $('#modal-expense-fields').hide();
-                // Auto-fill amount when switching back to income if service is selected
-                const serviceId = $('#modal-service-id').val();
-                const amountInput = $('#modal-amount');
-
-                if (serviceId && servicePrices[serviceId]) {
-                    amountInput.val(servicePrices[serviceId]).addClass('bg-gray-100');
-                }
+                // Auto-fill amount with remaining balance when switching back to income
+                loadPaymentSummary(!skipAutofill);
             });
             $('#modal-radio-expense').on('change', function() {
                 $('#modal-income-fields').hide();
                 $('#modal-expense-fields').show();
+                $('#payment-summary').hide();
                 // Clear amount and enable manual input when switching to expense type
-                $('#modal-amount').val('').removeClass('bg-gray-100');
+                $('#modal-amount').val('').removeClass('bg-gray-100').removeAttr('max');
             });
 
-            // Auto-fill amount when service is selected
+            // Auto-fill amount with remaining balance when property is selected
             $('#modal-service-id').on('change', function() {
-                const serviceId = $(this).val();
-                const amountInput = $('#modal-amount');
-
-                if (serviceId && servicePrices[serviceId]) {
-                    amountInput.val(servicePrices[serviceId]).addClass('bg-gray-100');
-                } else {
-                    amountInput.val('').removeClass('bg-gray-100');
+                if (!$(this).val()) {
+                    $('#modal-amount').val('').removeClass('bg-gray-100').removeAttr('max');
                 }
+                loadPaymentSummary(true);
+            });
+
+            // Recalculate when income category changes (termin / pelunasan / biaya notaris)
+            $('#modal-income-category').on('change', function() {
+                loadPaymentSummary(true);
             });
 
             // Allow manual editing of amount field when user focuses on it
@@ -577,10 +643,12 @@
         function openModal(mode, id = null) {
             resetForm();
             if (mode === 'create') {
+                editingTransactionId = null;
                 $('#modal-title').text('Tambah Transaksi');
                 $('#_method').val('POST');
                 $('#transaction-form').removeData('action');
             } else {
+                editingTransactionId = id;
                 $('#modal-title').text('Edit Transaksi');
                 $('#_method').val('PUT');
                 $('#transaction-form').data('action', `/transaksi/${id}`);
@@ -601,7 +669,10 @@
             $('.error-message').remove();
             $('.border-red-500').removeClass('border-red-500');
             // Remove gray background from amount field
-            $('#modal-amount').removeClass('bg-gray-100');
+            $('#modal-amount').removeClass('bg-gray-100').removeAttr('max');
+            $('#payment-summary').hide();
+            $('#agent-commission-panel').show();
+            $('#bank-detail-text').text('Silakan pilih agen untuk menampilkan nomor rekening.');
             // Clear email verified date field
             $('#modal-email-verified-at').val('');
             // Reset date to today
@@ -618,14 +689,21 @@
             $.get(`{{ route('transaksi.show', ':id') }}`.replace(':id', id))
                 .done(function(data) {
                     console.log('Transaction data received:', data); // Debug log
-                    $('#modal-amount').val(data.amount || '');
                     $('#modal-transaction-date').val(data.transaction_date || '{{ date('Y-m-d') }}');
-                    if (data.type === 'income') {
-                        $('#modal-radio-income').prop('checked', true).trigger('change');
-                    } else {
-                        $('#modal-radio-expense').prop('checked', true).trigger('change');
-                    }
                     $('#modal-service-id').val(data.service_id || '');
+                    $('#modal-payment-method').val(data.payment_method || $('#modal-payment-method option:first').val());
+                    $('#modal-notary-notes').val(data.notary_notes || '');
+                    if (data.type === 'income') {
+                        $('#modal-income-category').val(data.category || 'Penjualan Properti');
+                        $('#modal-radio-income').prop('checked', true).trigger('change', [true]);
+                    } else {
+                        $('#modal-expense-category').val(data.category || 'Operasional Kantor');
+                        $('#modal-radio-expense').prop('checked', true).trigger('change');
+                        toggleAgentCommissionSection($('#modal-expense-category').val());
+                        $('#modal-agent-id').val(data.agent_id || '');
+                        updateAgentBankInfo(document.getElementById('modal-agent-id'));
+                    }
+                    $('#modal-amount').val(data.amount || '');
 
                     @if (auth()->user()->role === 'admin')
                     $('#modal-user-id').val(data.user_id || '');
